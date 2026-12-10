@@ -903,6 +903,48 @@ def install_tool_from_release(repo, release, asset_filter, exe_name, dest_exe, s
     return release
 
 
+# ----------------------------------------------------------------------------------------------------
+# tool installers: the GitHub-release tools every project needs around OpenCode
+# ----------------------------------------------------------------------------------------------------
+
+RIPGREP_REPO = "BurntSushi/ripgrep"
+OPENCODE_REPO = "anomalyco/opencode"
+
+
+def install_ripgrep(release=None, fail_hint=None):
+    """Install ripgrep (OpenCode's content search) into paths.RG_EXE and record
+    its version in state; the release dict used, or None on failure."""
+    release = install_tool_from_release(
+        RIPGREP_REPO, release, paths.RG_ASSET_FILTER,
+        "rg.exe" if paths.IS_WINDOWS else "rg", paths.RG_EXE,
+        "ripgrep",
+        fail_hint or "install ripgrep from https://github.com/BurntSushi/ripgrep")
+    if release:
+        save_state({"RipgrepVersion": release.get("tag_name") or ""})
+    return release
+
+
+def opencode_asset_name(baseline=False):
+    """The OpenCode release asset for this platform: the baseline build when
+    the CPU has no AVX2 (or the spec could not be read safely), the normal one otherwise."""
+    if paths.IS_WINDOWS:
+        return "opencode-windows-x64-baseline.zip" if baseline else "opencode-windows-x64.zip"
+    return "opencode-linux-x64-baseline.tar.gz" if baseline else "opencode-linux-x64.tar.gz"
+
+
+def install_opencode(release=None, baseline=False, fail_hint=None):
+    """Install OpenCode into paths.OPENCODE_EXE and record its version in state;
+    the release dict used, or None on failure."""
+    release = install_tool_from_release(
+        OPENCODE_REPO, release, opencode_asset_name(baseline),
+        "opencode.exe" if paths.IS_WINDOWS else "opencode", paths.OPENCODE_EXE,
+        "opencode",
+        fail_hint or "install OpenCode from https://opencode.ai")
+    if release:
+        save_state({"OpenCodeVersion": release.get("tag_name") or ""})
+    return release
+
+
 def show_log_tail(path, lines=25):
     if path and not console._is_symlink_or_reparse(path) and os.path.isfile(path):
         console._emit(console.DARKGRAY, "    --- last %d lines of %s ---" % (lines, path))
