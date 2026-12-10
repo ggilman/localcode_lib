@@ -117,9 +117,9 @@ def _spawn_cli_in_terminal(entry, command, env=None):
     subprocess.Popen(command, **options)
 
 
-def _spawn_cli_or_report(entry, command, what):
+def _spawn_cli_or_report(entry, command, what, env=None):
     try:
-        _spawn_cli_in_terminal(entry, command)
+        _spawn_cli_in_terminal(entry, command, env=env)
     except Exception as exc:
         try:
             import tkinter as tk
