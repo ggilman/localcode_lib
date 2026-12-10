@@ -1,0 +1,14 @@
+# localcode_lib package metadata (the subrepo). Not pip-installed: projects
+# import it by path (the entry adds localcode_lib/ to sys.path).
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "localcode-lib"
+version = "0.1.0"
+description = "Shared engine-agnostic code for the local-codec projects (basalt_coder, strata_coder, ...)"
+requires-python = ">=3.9"
+
+[tool.setuptools]
+packages = ["localcode_lib"]
