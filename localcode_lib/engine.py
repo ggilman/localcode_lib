@@ -126,9 +126,16 @@ class EngineAdapter:
         {"service": "strata"}; Basalt's server carries its own marker)."""
         raise NotImplementedError
 
-    def ready(self, base_url, http):
-        """True when the server can serve requests (loaded, or models listed)."""
-        raise NotImplementedError
+    def health_ready(self, health):
+        """Readiness verdict for a /health payload health_is_ours() accepted:
+        True = the server can serve requests now, False = it is still
+        loading/booting, None = no opinion (server.engine_ready's generic
+        heuristic applies: loaded, or models listed). Optional: engines whose
+        health payload speaks the load state implement this instead of
+        falling back - e.g. Basalt, whose /v1/models lists every configured
+        model whether loaded or not, so a listing says nothing about the
+        load."""
+        return None
 
     def server_process_names(self):
         """Windows image names (and POSIX exe basenames) to enumerate when

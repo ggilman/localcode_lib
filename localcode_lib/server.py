@@ -224,12 +224,31 @@ def engine_models(server_port):
 
 
 def engine_ready(server_port):
+    """True when the server can serve requests. The adapter gives the verdict
+    on the health payload when it has one (health_ready); otherwise the
+    generic heuristic: loaded, or models listed."""
     health = engine_health(server_port)
     if not health:
         return False
+    verdict = context.adapter().health_ready(health)
+    if verdict is not None:
+        return bool(verdict)
     if health.get("loaded"):
         return True
     return len(engine_models(server_port)) > 0
+
+
+def engine_load_percent(server_port):
+    """The engine's load progress (0-100) when its health payload carries one
+    (Basalt reports percent while the weights load), else None."""
+    health = engine_health(server_port)
+    if not isinstance(health, dict):
+        return None
+    value = health.get("percent")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if 0.0 <= value <= 100.0 else None
 
 
 def engine_chat_completion(server_port, model_id):
@@ -442,9 +461,11 @@ def wait_server_ready(process, server_port, check_alive=None):
         if now - last_beat >= 30:
             last_beat = now
             elapsed = int(now - started)
-            console.write_info("still loading the model - %d:%02d elapsed "
+            percent = engine_load_percent(port)
+            console.write_info("still loading the model - %d:%02d elapsed%s "
                                "(large models can take several minutes)"
-                               % (elapsed // 60, elapsed % 60))
+                               % (elapsed // 60, elapsed % 60,
+                                  (" %.0f%%" % percent) if percent is not None else ""))
 
         time.sleep(3)
 
