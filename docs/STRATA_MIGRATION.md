@@ -1,9 +1,11 @@
 # Strata migration plan — adopting localcode_lib
 
-Status: plan, not started. Written 2026-12-10 from the basalt_coder side; every
-mapping below was verified against the code as it stood that day (library
-commits up to `62c4986`). Strata's own code is the source of truth where the
-two disagree.
+Status: plan for the strata side, not started. Written 2026-12-10 from the
+basalt_coder side; every mapping below was verified against the code as it
+stood that day. Updated the same day for the C1/C2 library-side extractions
+(§13, §14): `sandbox.py`, `offline.py` and `offline_ui.py` now exist in the
+library; `strata_coder` itself is untouched. Strata's own code is the source
+of truth where the two disagree.
 
 Goal: `strata_coder` stops carrying mirror copies of the shared modules and
 consumes `localcode_lib` the way `basalt_coder` does — one implementation,
@@ -45,8 +47,15 @@ strata_coder/
   sc_data.py                <- KEPT: VARIANTS table, embedded script texts, KV byte table
   sc_engine.py              <- NEW: StrataAdapter (the EngineAdapter implementation)
   sc_paths.py               <- SHRUNK to a shim: re-export library paths + STRATA_SETTINGS_PATH
-  sc_sandbox.py             <- KEPT as-is until the C1 sandbox extraction
-  sc_offline.py             <- KEPT as-is until the C2 offline-bundle extraction
+  sc_sandbox.py             <- SHRUNK by C1 (§13): the generic half moves to
+                               library sandbox.py; the strata tail (engine
+                               staging, isolated-config rewrite, engine-in-
+                               isolation servers, strata-named stop functions)
+                               stays
+  sc_offline.py             <- SHRUNK by C2 (§14): the generic pieces move to
+                               library offline.py / offline_ui.py;
+                               build_offline_bundle stays as the project-side
+                               build(selection)
   sc_install.py             <- SHRUNK: strata engine install helpers stay; the generic
                                half moves to library util (already there)
   sc_system.py              <- SHRUNK: strata-specific discovery/diagnostics stay;
@@ -426,11 +435,12 @@ order). Mapping from Strata's current code:
 | `hardware_gates(spec)` | today's gate checks in the run phases |
 | `smart_app_control_hint()` | `sc_system.SMART_APP_CONTROL_HINT` |
 | `extra_block_watch_dirs()` | `[strata_components_dir()]` |
-| `sandbox_engine_image()` / `sandbox_dockerfile()` / `stage_linux_engine()` / `offline_engine_assets()` | leave unimplemented until C1/C2 (Strata's implementations live in `sc_sandbox.py`/`sc_offline.py`; `strata_sandbox_image_tag`, `SANDBOX_DOCKERFILE`, `STRATA_SANDBOX_DOCKERFILE` are the sources) |
+| `sandbox_engine_image()` / `sandbox_dockerfile()` / `stage_linux_engine()` / `offline_engine_assets()` | implement on the C1/C2 building blocks (§13/§14): `strata_sandbox_image_tag` + `ensure_strata_sandbox_image` around library `sandbox.ensure_image` with `STRATA_SANDBOX_DOCKERFILE`; `stage_linux_engine` = the engine-staging half of `ensure_linux_strata_engine`; `offline_engine_assets` = `[archive_dir]` as today |
 
 The sandbox/WSL server variants (`start_strata_container_server`,
-`start_strata_wsl_server`, relays) stay in `sc_sandbox.py` and the entry
-until C1 — the adapter only covers the host path first.
+`start_strata_wsl_server`, relays) stay in `sc_sandbox.py` and the entry —
+C1 keeps them project-side by design (§13); the adapter only covers the host
+path.
 
 ---
 
@@ -453,10 +463,13 @@ Unchanged by the migration (verify, don't assume):
 
 ## 10. What stays project-local
 
-- `sc_data.py` — the VARIANTS table, embedded script texts
-  (`OFFLINE_RECONSTRUCT_TEXT`, `SANDBOX_*`, `WSL_*`, `STRATA_SANDBOX_DOCKERFILE`),
-  `KV_BYTES_PER_WEIGHT`. (Pieces may move to the library later with C1/C2.)
-- `sc_sandbox.py` until C1; `sc_offline.py` until C2.
+- `sc_data.py` — the VARIANTS table, `KV_BYTES_PER_WEIGHT`, and the strata-only
+  texts: `OFFLINE_RECONSTRUCT_TEXT`, `STRATA_SANDBOX_DOCKERFILE`, the
+  `WSL_STRATA_*` scripts. The generic embedded assets moved to the library
+  with C1 (§13): `SANDBOX_APT_PACKAGES`, `SANDBOX_DOCKERFILE`, `WSL_RELAY_PY`,
+  `WSL_NSPAWN_WRAPPER`, `WSL_LAUNCHER_SH`, `WSL_PROBE_SH`.
+- `sc_sandbox.py` — the strata tail only (§13); `sc_offline.py` — the engine
+  half of `build_offline_bundle` only (§14).
 - Menu/info prose, Strata diagnostics (`test_strata_*`), engine-install
   helpers (`strata_install_dir`, `invoke_strata_setup`, model tuning),
   `_model_shard_paths`, the incident bundle (`write_incident_bundle`).
@@ -481,12 +494,20 @@ submodule first, then the strata parent with the gitlink bump):
 5. Entry rewiring (§6-7): opencode, key policy, installers, integrity.
    *Verify:* a full `scode` run in a scratch project dir against a scratch
    server (never against the live one); `-RotateApiKey`; OpenCode opens with
-   the right provider/model; sandbox/WSL paths unchanged.
-6. Delete the mirrors (`sc_util`, `sc_cli`, `sc_console`, `sc_server`),
+   the right provider/model.
+6. C1 sandbox rewiring (§13): `sc_sandbox.py` shrinks onto library
+   `sandbox`; the strata tail keeps its names. *Verify:* the name-fidelity
+   diff (§13.4) plus one isolated docker and one WSL run in a scratch
+   project — never while a session is live.
+7. C2 offline rewiring (§14): `sc_offline.py` and the setup.py offline GUI
+   shrink onto library `offline`/`offline_ui`. *Verify:* `-MakeOffline`
+   through the console menu and the GUI window against a scratch dest with
+   one small model.
+8. Delete the mirrors (`sc_util`, `sc_cli`, `sc_console`, `sc_server`),
    shrink `sc_system`/`sc_install`. *Verify:* the whole checklist above once
    more, plus `git grep` for stray `sc_util|sc_cli|sc_console|sc_server`
    references.
-7. README/docs pass.
+9. README/docs pass.
 
 Safety notes for verification: Strata's server may be running during this
 work — prefer `-CheckOnly`/`-NoLaunch`/scratch dirs; do not run anything
@@ -508,3 +529,160 @@ basalt's `test_server_plumbing.py` follows).
    nothing reads it yet).
 6. **Isolation state key** (§9): keep `strataIsolation`; the library's
    `saved_engine_isolation` fallback reads it.
+7. **C1/C2 land library-side first** (2026-12-10): `sandbox.py`, `offline.py`
+   and `offline_ui.py` were extracted from strata's sources with brand-derived
+   names (verified name-for-name against `sc_data`); `strata_coder` stays
+   untouched until the basalt-side changes are tested. See §13/§14.
+
+---
+
+## 13. C1 — `sc_sandbox.py` → `localcode_lib.sandbox` (library side landed 2026-12-10)
+
+`localcode_lib/sandbox.py` (1445 lines, sectioned: brand-derived names,
+sinkhole, container backends, mounts + internal network, sandbox image
+lifecycle, relays, `run_opencode_sandbox`, WSL runtime, teardown) carries the
+generic half of `sc_sandbox.py`. Strata is untouched; the extraction is
+verified by a name-for-name smoke test against `sc_data` (2026-12-10).
+
+### 13.1 Name fidelity (all verified with `BRAND_STRATA`)
+
+Every name is derived from the Brand at import (the paths.py pattern —
+configure the brand first). The derivations are NOT uniform: strata's actual
+naming mixes product- and engine-key-based names, and the library reproduces
+the mix exactly:
+
+| Derived as | Names (strata values) |
+|---|---|
+| `product` (`strata-coder`) | `SANDBOX_NETWORK` (`strata-coder-sandbox`), `SANDBOX_IMAGE`/`SANDBOX_CONTAINER` (`strata-coder-opencode`), `SANDBOX_HOME_VOLUME` (`...-home`), `SANDBOX_RELAY` (`strata-coder-relay`), `WSL_ROOTFS` (`/var/lib/machines/strata-coder`), `WSL_HOME`, `WSL_RELAY_DIR` (`/run/strata-coder-wsl`), `WSL_RELAY_UNIT` (`strata-coder-wsl-relay`), the nspawn `--machine` |
+| `engine_key` (`strata`) | `SANDBOX_HOSTNAME` (`strata-sandbox`), `SANDBOX_CONFIG_DIR` (`/tmp/strata-opencode-config`), `WSL_STAMP_NAME` (`.strata-stamp`), `WSL_SCRIPT_DIR` (`/usr/local/lib/strata-wsl`), the relay script (`strata-wsl-relay.py` inside it), the stale-scratch tuple (`extras.txt`, `strata-extras.txt`) |
+| fixed | `SANDBOX_RELAY_IMAGE` (`alpine/socat:latest`), `SANDBOX_RELAY_PORT` (8080), `WSL_SANDBOX_USER`, `WSL_DEBIAN_SUITE`/`WSL_DEBIAN_MIRROR` |
+
+The stamp name and the script dir are fidelity-critical: a renamed stamp makes
+the first isolated run rebuild the whole WSL rootfs for nothing; a renamed
+script dir orphans the pushed runtime files. `SANDBOX_IMAGE_REVISION = "r2"`
+is a library constant now (the recipe is unchanged, so already-built images
+stay valid). `WSL_DISTRO_ENV` = `brand.env("WSL_DISTRO")` = `STRATA_WSL_DISTRO`.
+
+Embedded assets moved verbatim: `SANDBOX_APT_PACKAGES`, `SANDBOX_DOCKERFILE`,
+`WSL_RELAY_PY`, `WSL_LAUNCHER_SH`, `WSL_PROBE_SH`, `WSL_NSPAWN_WRAPPER`
+(templated — `%(machine)s` renders to the product). `OFFLINE_DENY_COMMANDS`
+is a library default; `offline_permission_block(deny_commands=...)` takes an
+override.
+
+### 13.2 What stays in `sc_sandbox.py` (the strata tail)
+
+- the strata-named stop/discovery functions at the top of the file
+  (`stop_strata_servers`, `stop_strata_containers`, `stop_strata_wsl`,
+  `isolated_strata_ports`, `_detected_container_port`, `_safe_wsl_distro_args`,
+  `_wsl_extract_strata_port`) — they call library building blocks;
+- `SANDBOX_RESERVED_MOUNTS` (the library base set + `strata`, `strata-engine`,
+  `strata-engine-bin`, `strata-run`) — passed through the `reserved`/
+  `reserved_mounts` parameters;
+- everything from `strata_sandbox_image_tag` down (`ensure_strata_sandbox_image`,
+  `find_linux_strata_engine_dir`, `ensure_linux_strata_engine`,
+  `prepare_isolated_strata_config`, `STRATA_CONFIG_PATH_FLAGS`,
+  `start_strata_host_relay`, `start_strata_container_server`,
+  `ensure_wsl_strata_rootfs`, `wsl_push_strata_runtime_files`,
+  `wsl_stop_strata_relay`, `wsl_start_strata_relay`, `start_strata_wsl_server`,
+  the path helpers) — engine staging, the isolated-config rewrite and the
+  engine-in-isolation servers are project-side by design;
+- `STRATA_SANDBOX_DOCKERFILE` and the `WSL_STRATA_*` scripts stay in
+  `sc_data.py`.
+
+### 13.3 Seams the tail builds on
+
+`ensure_image(backend, tool, tag, repo, cache_tar, noun, prepare_build,
+build_note, reuse_existing=False)` — the whole image lifecycle (inspect →
+cached tar → reuse → build → prune); `ensure_sandbox_image` is the
+opencode-specific composition of it. `start_relay_container(tool, name,
+run_options, socat_args)` — the socat skeleton both relays use.
+`container_ready`, `fail_no_container`, `ensure_sandbox_network(tool,
+owned_extra=())` — `owned_extra` lets strata add its engine container + host
+relay to the "never tear down a running product container" guard. WSL:
+`wsl_distro_args`, `wsl_run_script`, `wsl_tail`, `wsl_ready`,
+`ensure_wsl_packages`, `ensure_wsl_rootfs`, `wsl_push_runtime_files`,
+`wsl_start_relay`/`wsl_stop_relay`/`wsl_relay_active`, `wsl_nspawn_base`,
+`wsl_write_extras`. Sessions: `run_opencode_sandbox(isolation, tag, port,
+open_code_json, engine_container=None, reserved_mounts=None, hostname=None)`
+and `run_opencode_wsl(handle, port, open_code_json, reserved_mounts=None)`.
+`extract_port(text, patterns=(...))` for port discovery from unit/container
+command lines. Teardown: `cleanup_sandbox_containers`,
+`cleanup_stale_scratch(min_age_seconds=120, names=None)`.
+`sandbox_config_content(open_code_json, base_url, port, provider_key=None)`
+defaults the provider key to `brand.engine_key` — strata's current hardcode.
+
+### 13.4 Migration step and verification
+
+Replace the generic bodies in `sc_sandbox.py` with imports/re-exports from
+`localcode_lib.sandbox`; keep the tail. User-visible strings were ported
+verbatim (the brand substitutions render the same text for strata — the
+literal "scode" in hints is `_BRAND.alias`). Verify non-invasively first: a
+scratch script that imports both modules and diffs every constant above (the
+smoke-test pattern), then one isolated docker and one WSL run in a scratch
+project — never while a session is live (§11 safety notes).
+
+---
+
+## 14. C2 — `sc_offline.py` + the setup GUI → `localcode_lib.offline` / `offline_ui` (library side landed 2026-12-10)
+
+Two new library modules plus one framework change:
+
+- `localcode_lib/offline.py` (569 lines): the helpers (`is_safe_single_name`,
+  `sanitize_log_text`, `same_or_under`), release staging (`stage_release_asset`,
+  `stage_host_or_download`, `cleanup_staged`), the console menu
+  (`prompt_selection(questions, item_keys, found_models, dest_arg=None)`), the
+  `-MakeOffline` dispatch (`make_bundle(state, ask, build)` — GUI child when a
+  display exists, the selection JSON comes back through `SELECTION_ENV` from
+  the window's console child, an unreadable env falls back to the console
+  menu), and the build pieces (`ensure_dest` with the overlap guard,
+  `copy_chosen_models` + `copy_model_folder` — resume, dangling-symlink
+  tolerance, untrusted-path rejection, `pick_container_backend`,
+  `export_images`, `check_free_space`, `write_bundle_zip` — `.tar` entries
+  STORED, temp name + `os.replace`, `_write_tree` exclusions,
+  `write_reconstruct`, `write_readme`).
+- `localcode_lib/offline_ui.py` (216 lines): `run_offline_gui(menu,
+  found_models, prefill=None)` — a faithful port of strata's bundle window
+  (layout, info buttons, Select/Deselect All, dest browse, Return submits
+  only from a text field); `apply_offline_selection(result, cli_path=None)` —
+  respawns the entry with `-MakeOffline -NoGui [-Dest ...]` in a new console
+  window, the selection through `SELECTION_ENV`, GUI-child markers cleaned.
+- `setup_ui._spawn_cli_or_report(entry, command, what, env=None)` now
+  forwards `env` (strata's offline handoff passes the selection env through
+  it; it was dropped before).
+
+Env-name fidelity (verified): `offline.SELECTION_ENV` / `GUI_CHILD_ENV` are
+brand-derived → `STRATA_OFFLINE_SELECTION` / `STRATA_OFFLINE_GUI_CHILD`,
+exactly `sc_offline.py:20-21`.
+
+### 14.1 Menu contract + dispatch prerequisite
+
+`run_offline_gui` reads from the menu module: `OFFLINE_TITLE`, `OFFLINE_ITEMS`
+(ordered `(key, box label, popup title)` rows), `offline_info_text(key)`,
+optional `OFFLINE_INTRO`. Strata maps its current `OFFLINE_QUESTIONS`
+(`setup.py:366-410`) + `offline_info_text` onto that contract.
+
+The setup.py offline child must load the entry BEFORE calling the GUI —
+basalt's `_load_entry()` pattern (`setup.py:409-424`) — because
+`apply_offline_selection` falls back to `paths.SCRIPT_PATH`, which the
+entry's import sets. Passing `cli_path=CLI_PATH` explicitly works without
+the load.
+
+### 14.2 What stays project-side
+
+- `build_offline_bundle(selection)` in `sc_offline.py` — the composition:
+  engine staging (the adapter hooks `offline_engine_assets`/
+  `stage_linux_engine`/`sandbox_engine_image`), the manifest's engine fields,
+  the engine archive, the README lines, and the model discovery that feeds
+  `found_models` (`sc_system.find_local_models`).
+- `OFFLINE_RECONSTRUCT_TEXT` (`sc_data.py:410+`) — deeply strata-specific,
+  passed to `offline.write_reconstruct(dest, text)`.
+- The entry's `-MakeOffline`/`-Dest` arg handling → `state["make_offline"]`/
+  `state["dest"]` → `offline.make_bundle(state, ask_offline_selection, build)`.
+
+### 14.3 Pre-existing basalt gap (note, do not fix here)
+
+The shared `cli.show_help` promises `-MakeOffline` (cli.py:429) and `-Dest`
+(cli.py:439) for every project, but `basalt-coder.py` implements neither —
+basalt has no sandbox/offline feature at all. This predates C2 and is not a
+regression from it; whether basalt trims its help or grows the feature is a
+separate basalt-side decision.
