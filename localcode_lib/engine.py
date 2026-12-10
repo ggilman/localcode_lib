@@ -65,6 +65,12 @@ class EngineAdapter:
         """True when the model's files are already on this PC."""
         raise NotImplementedError
 
+    def variant_present(self, variant, data_dir=None, saved=None):
+        """True when the model is ready where setup points: the data_dir the
+        caller passes plus the saved/last-used folder. Drives the setup menu's
+        present markers (cli.prompt_setup_params, setup_ui)."""
+        raise NotImplementedError
+
     def find_local_model_files(self, variant, data_dir):
         """Existing model files for integrity fingerprinting."""
         raise NotImplementedError
@@ -72,6 +78,13 @@ class EngineAdapter:
     def disk_footprint_gb(self, variant):
         """(download_gb, extra_on_disk_gb) for disk-space checks."""
         raise NotImplementedError
+
+    def engine_settings_reader(self):
+        """Optional callable returning the engine's own settings dict (or None):
+        Strata's settings.json records its last data_dir, which the shared
+        default_model_folder honours as a fallback. Return None when the engine
+        has no such file (Basalt)."""
+        return None
 
     # --- engine install ----------------------------------------------------
 
@@ -152,6 +165,12 @@ class EngineAdapter:
         container): return [{pid, command, port?}] or None to fall back to the
         generic name+predicate enumeration."""
         return None
+
+    def stop_servers(self, port=None):
+        """Stop this engine's server(s) for a session - host processes,
+        containers, WSL, whatever the engine runs - and return the count
+        stopped. port=None means the session's port is unknown (stop all)."""
+        raise NotImplementedError
 
     # --- hardware ----------------------------------------------------------
 

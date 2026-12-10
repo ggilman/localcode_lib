@@ -467,7 +467,7 @@ Options:
                              internet), wsl (same container inside WSL 2,
                              no container engine). Applies to this
                              run; add -Setup to save it.
-   -EngineIsolation <mode>   How the %(engine)s server is isolated: none,
+   -%(isolation_flag)s <mode>   How the %(engine)s server is isolated: none,
                              docker / podman (container with no internet),
                              wsl (separate container inside WSL 2, no
                              container engine). Applies to this run; add
@@ -476,6 +476,7 @@ Options:
         "entry": br.product + ".py",
         "alias": br.alias,
         "engine": br.engine_display,
+        "isolation_flag": br.engine_isolation_flag,
     }
     if extra_help:
         text += "\n" + extra_help
@@ -622,7 +623,7 @@ def session_hold_gui():
             root.title(br.product.replace("-", " ").title())
             root.resizable(False, False)
             root.protocol("WM_DELETE_WINDOW", root.destroy)
-            root.bind("<Escape>", lambda _event: root.destroy)
+            root.bind("<Escape>", lambda _event: root.destroy())
 
             body = ttk.Frame(root, padding=16)
             body.pack(fill="both", expand=True)
@@ -695,9 +696,9 @@ def session_hold_gui():
     finally:
         console.write_step("Closing the session window")
 
-        from localcode_lib import sandbox
+        from localcode_lib import context
 
-        if sandbox.stop_engine_servers(port) == 0:
+        if context.adapter().stop_servers(port or None) == 0:
             console.write_skip("no %s server process was found" % br.engine_display)
 
 
@@ -1141,7 +1142,7 @@ def prompt_setup_params(spec, state):
     saved = util.read_json(paths.SETUP_PATH)
 
     default_data_dir = state["data_dir"] if state["data_dir_specified"] and state["data_dir"] \
-        else util.default_model_folder(saved)
+        else util.default_model_folder(saved, adapter.engine_settings_reader())
 
     default_context = util.get_int_setting((saved or {}).get("context"), 0)
     default_kv = str(saved.get("kv")) if saved and saved.get("kv") else adapter.default_kv(None)
@@ -1273,7 +1274,8 @@ def prompt_setup_params(spec, state):
     if selected_engine_isolation == "wsl" and not paths.IS_WINDOWS:
         console.fail("the WSL %s isolation needs Windows; it runs the container inside Windows Subsystem for Linux."
                      % br.engine_display,
-                     "For the same wall on this system use docker or podman: -EngineIsolation docker or podman")
+                     "For the same wall on this system use docker or podman: -%s docker or podman"
+                     % br.engine_isolation_flag)
 
     calling_shell = get_calling_shell()
 

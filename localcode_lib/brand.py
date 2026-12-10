@@ -27,6 +27,12 @@ class Brand:
     engine_repo: str = ""        # "jesdga95/basalt": engine releases/update checks
     engine_org: str = ""         # display name of the engine upstream
 
+    # --- cli surface ------------------------------------------------------
+    engine_isolation_flag: str = "EngineIsolation"
+                                 # the parser flag each project gives the engine-isolation
+                                 # mode; the shared help text and failure hints name it
+                                 # (Basalt: -EngineIsolation, Strata: -StrataIsolation)
+
     # --- environment ------------------------------------------------------
     @property
     def env_prefix(self):
@@ -101,4 +107,5 @@ BRAND_STRATA = Brand(
     coder_repo="ggilman/strata_coder",
     engine_repo="Niko1221/Strata",
     engine_org="Niko1221",
+    engine_isolation_flag="StrataIsolation",
 )

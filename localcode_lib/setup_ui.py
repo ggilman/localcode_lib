@@ -215,7 +215,7 @@ def run_setup_gui(entry, menu, overrides=None):
     default_data_dir = (
         override_data_dir.strip()
         if isinstance(override_data_dir, str) and override_data_dir.strip()
-        else util.default_model_folder(saved)
+        else util.default_model_folder(saved, adapter.engine_settings_reader())
     )
 
     raw_context = overrides.get("context")
