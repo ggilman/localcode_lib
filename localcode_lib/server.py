@@ -185,6 +185,44 @@ def rotate_api_key(now=None):
     return fresh
 
 
+def ensure_api_key(force=False):
+    """The shared key policy: generate on first use, honour useApiKey=False,
+    rotate once the recorded window passes. `force` (-RotateApiKey) rotates
+    even when the window has not passed. Returns the key to use, or None when
+    keys are disabled or could not be stored."""
+    settings = load_api_key_settings()
+    key = load_api_key()
+
+    if not key:
+        key = rotate_api_key()
+        if key:
+            save_api_key_settings(useApiKey=True, createdAt=int(time.time()))
+            console.write_ok("generated a new API key for the local server "
+                             "(stored in %s)" % paths.API_KEY_PATH)
+            return key
+        console.write_warn("could not store an API key; the server will run without one")
+        return None
+
+    if settings.get("useApiKey") is False:
+        return None
+
+    created = util.get_int_setting(settings.get("createdAt"), 0)
+    rotate_days = util.get_int_setting(settings.get("rotateDays"),
+                                       API_KEY_ROTATE_DEFAULT_DAYS)
+    if force:
+        fresh = rotate_api_key()
+        if fresh:
+            console.write_ok("rotated the API key")
+            return fresh
+    elif created and rotate_days > 0 and time.time() - created > rotate_days * 86400:
+        fresh = rotate_api_key()
+        if fresh:
+            console.write_ok("rotated the API key (older than %d days)" % rotate_days)
+            return fresh
+
+    return key
+
+
 def engine_health(server_port):
     """the /health payload when the port answers with a health payload THIS
     engine recognises (the adapter judges), else None"""
