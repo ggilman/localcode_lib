@@ -443,44 +443,77 @@ def _download_into_tmp(url, out_file, expected_norm, remote_size):
             return
 
         console.write_warn("curl failed with exit code %d; retrying with the built-in downloader" % proc.returncode)
-        _safe_remove(tmp_file)
+        # the partial .part stays: the built-in downloader resumes from it
     else:
         console.write_warn("curl was not found; the built-in downloader is much slower for large files")
         _safe_remove(tmp_file)
 
+    # the built-in downloader: resume-capable too, so a flaky proxy that keeps
+    # resetting the connection does not cost the whole transfer. A server that
+    # ignores the Range header answers 200 instead of 206 - then the partial
+    # file is restarted rather than appended to.
+    resume_from = 0
+    if os.path.isfile(tmp_file):
+        try:
+            resume_from = os.path.getsize(tmp_file)
+        except OSError:
+            resume_from = 0
+
     try:
         request = urllib.request.Request(url)
         request.add_header("User-Agent", _brand.get().user_agent)
+        if resume_from > 0:
+            request.add_header("Range", "bytes=%d-" % resume_from)
         # _urlopen is the first context manager so a failed connection never
         # creates the file descriptor at all
-        with _urlopen(request, timeout=600) as response, _open_download_tmp(tmp_file) as handle:
-            cl_header = response.headers.get("Content-Length")
-            total_size = int(cl_header.strip()) if cl_header and cl_header.strip().isdigit() else (remote_size or 0)
-            downloaded = 0
-            last_beat = 0.0
-            digest = hashlib.sha256() if expected_norm else None
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                if digest is not None:
-                    # hash while streaming so verification adds no second full read
-                    digest.update(chunk)
-                downloaded += len(chunk)
-                now = time.time()
-                if show_progress and total_size > 0 and now - last_beat >= 0.25:
-                    last_beat = now
-                    sys.stdout.write("\r  %3d%%  %.2f/%.2f GB"
-                                     % (min(100, downloaded * 100 // total_size),
-                                        downloaded / (1024.0 ** 3),
-                                        total_size / (1024.0 ** 3)))
+        with _urlopen(request, timeout=600) as response:
+            status = getattr(response, "status", None) or response.getcode()
+            if resume_from > 0 and status != 206:
+                # the server ignored the Range header: start over cleanly
+                resume_from = 0
+                handle = _open_download_tmp(tmp_file)
+            elif resume_from > 0:
+                handle = open(tmp_file, "ab")
+            else:
+                handle = _open_download_tmp(tmp_file)
+            with handle:
+                cl_header = response.headers.get("Content-Length")
+                cl = int(cl_header.strip()) if cl_header and cl_header.strip().isdigit() else 0
+                total_size = (resume_from + cl) if cl else (remote_size or 0)
+                downloaded = resume_from
+                last_beat = 0.0
+                digest = hashlib.sha256() if expected_norm else None
+                if digest is not None and resume_from > 0:
+                    # hash the already-downloaded prefix so the final check
+                    # covers the whole file
+                    with open(tmp_file, "rb") as prefix:
+                        while True:
+                            block = prefix.read(1024 * 1024)
+                            if not block:
+                                break
+                            digest.update(block)
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    if digest is not None:
+                        # hash while streaming so verification adds no second full read
+                        digest.update(chunk)
+                    downloaded += len(chunk)
+                    now = time.time()
+                    if show_progress and total_size > 0 and now - last_beat >= 0.25:
+                        last_beat = now
+                        sys.stdout.write("\r  %3d%%  %.2f/%.2f GB"
+                                         % (min(100, downloaded * 100 // total_size),
+                                            downloaded / (1024.0 ** 3),
+                                            total_size / (1024.0 ** 3)))
+                        sys.stdout.flush()
+                if show_progress:
+                    sys.stdout.write("\n")
                     sys.stdout.flush()
-            if show_progress:
-                sys.stdout.write("\n")
-                sys.stdout.flush()
-            if total_size > 0 and downloaded != total_size:
-                raise RuntimeError("incomplete download (%d of %d bytes)" % (downloaded, total_size))
+                if total_size > 0 and downloaded != total_size:
+                    raise RuntimeError("incomplete download (%d of %d bytes)" % (downloaded, total_size))
     except Exception as exc:
         if show_progress:
             try:
