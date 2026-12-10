@@ -79,7 +79,7 @@ def get():
     return BRAND
 
 
-# Presets. The Basalt one lives here so both projects can name it; project
+# Presets live here so every project names its brand from one place; project
 # code may equally construct its own Brand(...) and pass it to configure().
 BRAND_BASALT = Brand(
     product="basalt-coder",
@@ -90,4 +90,15 @@ BRAND_BASALT = Brand(
     coder_repo="ggilman/basalt_coder",
     engine_repo="jesdga95/basalt",
     engine_org="jesdga95",
+)
+
+BRAND_STRATA = Brand(
+    product="strata-coder",
+    engine_key="strata",
+    engine_display="Strata",
+    alias="scode",
+    legacy_aliases=("s2code",),
+    coder_repo="ggilman/strata_coder",
+    engine_repo="Niko1221/Strata",
+    engine_org="Niko1221",
 )
