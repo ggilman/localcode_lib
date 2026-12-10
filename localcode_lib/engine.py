@@ -55,6 +55,11 @@ class EngineAdapter:
         """0 means 'engine default' (the engine picks)."""
         raise NotImplementedError
 
+    def default_port(self):
+        """The project's default server port: the setup form and apply_setup
+        fall back to it when no port was chosen or the chosen one is invalid."""
+        raise NotImplementedError
+
     # --- model files -------------------------------------------------------
 
     def download_model(self, variant, data_dir, console, util):

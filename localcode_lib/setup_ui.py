@@ -139,12 +139,14 @@ def _spawn_cli_or_report(entry, command, what, env=None):
 def apply_setup(entry, result):
     """OK pressed: hand the chosen parameters to the entry's -Setup in a new
     console window (the alias, if any, was already installed by its button)."""
+    br = _brand.get()
     data_dir = os.path.abspath(os.path.expanduser(str(result["dataDir"])))
     context = max(0, util.get_int_setting(result.get("context"), 0))
     kv = str(result.get("kv") or "").strip().lower()
-    port = util.get_int_setting(result.get("port"), entry.bc_data.DEFAULT_PORT)
+    default_port = entry.ADAPTER.default_port()
+    port = util.get_int_setting(result.get("port"), default_port)
     if not (constants.PORT_MIN <= port <= constants.PORT_MAX):
-        port = entry.bc_data.DEFAULT_PORT
+        port = default_port
 
     command = [
         sys.executable, paths.SCRIPT_PATH, "-Setup",
@@ -155,7 +157,7 @@ def apply_setup(entry, result):
         "-Kv", kv,
         "-Port", str(port),
         "-Isolation", str(result.get("isolation") or "none"),
-        "-EngineIsolation", str(result.get("engineIsolation") or "none"),
+        "-%s" % br.engine_isolation_flag, str(result.get("engineIsolation") or "none"),
         "-StartOpencode" if result.get("startOpencode", True) else "-NoOpencode",
         "-NoAlias",
         "-NoGui",
@@ -224,7 +226,7 @@ def run_setup_gui(entry, menu, overrides=None):
     else:
         default_context = max(0, util.get_int_setting(raw_context, 0))
 
-    default_port = entry.bc_data.DEFAULT_PORT
+    default_port = adapter.default_port()
     raw_port = overrides.get("port")
     if raw_port is not None:
         candidate = util.get_int_setting(raw_port, 0)
@@ -265,12 +267,22 @@ def run_setup_gui(entry, menu, overrides=None):
     default_variant = system.pick_variant_default(family, model, saved, ram_gb, vram_mib) \
         or system.pick_best_variant(variants, ram_gb, vram_mib) or variants[0]
 
-    # the context ladder: 0 = the engine's default, then the project's choices
+    # the context ladder: 0 = the engine's default, then the project's
+    # choices. The menu may carry the ladder itself (a list of token values,
+    # 0 optional); without it the entry's data module supplies one (the
+    # basalt layout: (tokens, label) tuples, whose labels this does not use).
+    ladder = getattr(menu, "CONTEXT_CHOICES", None)
+    if ladder is None:
+        ladder = [tokens for tokens, _label in entry.bc_data.CONTEXT_CHOICES]
+    ladder = list(ladder)
+    if not ladder or ladder[0] != 0:
+        ladder.insert(0, 0)
+
     context_values = {}
     context_labels = []
     context_tokens = []
 
-    for tokens, _label in entry.bc_data.CONTEXT_CHOICES:
+    for tokens in ladder:
         label = menu.context_label(tokens)
         context_values[label] = tokens
         context_labels.append(label)
