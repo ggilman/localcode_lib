@@ -1,11 +1,24 @@
 # Strata migration plan — adopting localcode_lib
 
-Status: plan for the strata side, not started. Written 2026-12-10 from the
-basalt_coder side; every mapping below was verified against the code as it
-stood that day. Updated the same day for the C1/C2 library-side extractions
-(§13, §14): `sandbox.py`, `offline.py` and `offline_ui.py` now exist in the
-library; `strata_coder` itself is untouched. Strata's own code is the source
-of truth where the two disagree.
+Status: **complete** — the strata side ran through all nine §11 steps on
+2026-12-10 (strata_coder master; every step verified before the next).
+Written 2026-12-10 from the basalt_coder side; every mapping below was
+verified against the code as it stood that day. Updated the same day for the
+C1/C2 library-side extractions (§13, §14): `sandbox.py`, `offline.py` and
+`offline_ui.py` now exist in the library. Strata's own code is the source of
+truth where the two disagree.
+
+Two findings after the plan was written, both landed strata-side:
+
+- the offline bundle carries the library now (`build_offline_bundle` adds the
+  `localcode_lib` package as a `scripts/localcode_lib/localcode_lib` tree;
+  reconstruct.py already restored nested `scripts/` paths), and
+- a release zip built with a plain `git archive` leaves the submodule out —
+  the release build has to add `localcode_lib/` (the README says so).
+
+Deferred: the §13.4 isolated docker/WSL live runs (the sandbox image and the
+WSL rootfs are first-time builds on the verification machine; the name-fidelity
+diff and every console/GUI gate were green).
 
 Goal: `strata_coder` stops carrying mirror copies of the shared modules and
 consumes `localcode_lib` the way `basalt_coder` does — one implementation,
