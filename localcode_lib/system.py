@@ -4,10 +4,12 @@
 # EngineAdapter.
 
 import ctypes
+import io
 import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -459,3 +461,190 @@ def path_is_under(path, parent):
         parent += os.sep
 
     return path.startswith(parent)
+
+
+# ----------------------------------------------------------------------------------------------------
+# GGUF metadata: the format-level reads every engine-agnostic model tool needs
+# (architecture, trained context, KV weight math). The per-project KV byte
+# tables stay in the project's data module; get_kv_weights_per_token's result
+# is what they multiply.
+# ----------------------------------------------------------------------------------------------------
+
+def _read_exact(reader, size):
+    if size < 0:
+        raise ValueError("negative GGUF read size %d" % size)
+    if size == 0:
+        return b""
+    data = reader.read(size)
+    if len(data) != size:
+        raise EOFError("unexpected end of GGUF file")
+    return data
+
+
+def read_gguf_string(reader, budget=None):
+    (length,) = struct.unpack("<Q", _read_exact(reader, 8))
+
+    if length > 1048576:
+        raise ValueError("GGUF string length %d is out of range" % length)
+
+    if budget is not None and len(budget) > 1:
+        budget[1] -= length
+        if budget[1] < 0:
+            raise ValueError("GGUF metadata byte budget exceeded")
+
+    return _read_exact(reader, length).decode("utf-8", "replace")
+
+
+GGUF_VALUE_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+
+def read_gguf_value(reader, value_type, depth=0, budget=None):
+    if depth < 0 or depth > 2:
+        raise ValueError("GGUF array nesting is too deep")
+
+    if budget is not None:
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise ValueError("GGUF metadata value budget exceeded")
+
+    if value_type == 0:
+        return _read_exact(reader, 1)[0]
+    if value_type == 1:
+        return struct.unpack("<b", _read_exact(reader, 1))[0]
+    if value_type == 2:
+        return struct.unpack("<H", _read_exact(reader, 2))[0]
+    if value_type == 3:
+        return struct.unpack("<h", _read_exact(reader, 2))[0]
+    if value_type == 4:
+        return struct.unpack("<I", _read_exact(reader, 4))[0]
+    if value_type == 5:
+        return struct.unpack("<i", _read_exact(reader, 4))[0]
+    if value_type == 6:
+        return struct.unpack("<f", _read_exact(reader, 4))[0]
+    if value_type == 7:
+        return _read_exact(reader, 1)[0] != 0
+    if value_type == 8:
+        return read_gguf_string(reader, budget=budget)
+    if value_type == 9:
+        (element_type,) = struct.unpack("<I", _read_exact(reader, 4))
+        (count,) = struct.unpack("<Q", _read_exact(reader, 8))
+
+        if depth >= 2:
+            raise ValueError("GGUF array nesting is too deep")
+
+        if count > 1048576:
+            raise ValueError("GGUF array count %d is out of range" % count)
+
+        if element_type not in GGUF_VALUE_SIZES and element_type not in (8, 9):
+            raise ValueError("unknown GGUF array element type %d" % element_type)
+
+        element_size = GGUF_VALUE_SIZES.get(element_type, 0)
+
+        if element_size > 0:
+            skip = count * element_size
+            if budget is not None and len(budget) > 1:
+                budget[1] -= skip
+                if budget[1] < 0:
+                    raise ValueError("GGUF metadata byte budget exceeded")
+            if skip > 0:
+                reader.seek(skip - 1, 1)
+                _read_exact(reader, 1)
+        else:
+            for _ in range(count):
+                read_gguf_value(reader, element_type, depth + 1, budget=budget)
+
+        return None
+    if value_type == 10:
+        return struct.unpack("<Q", _read_exact(reader, 8))[0]
+    if value_type == 11:
+        return struct.unpack("<q", _read_exact(reader, 8))[0]
+    if value_type == 12:
+        return struct.unpack("<d", _read_exact(reader, 8))[0]
+
+    raise ValueError("unknown GGUF value type %d" % value_type)
+
+
+def read_gguf_meta(path):
+    if not path or not isinstance(path, str):
+        return None
+    meta = {}
+
+    try:
+        with open(path, "rb") as raw:
+            reader = io.BufferedReader(raw)
+
+            if _read_exact(reader, 4) != b"GGUF":
+                return None
+
+            (version,) = struct.unpack("<I", _read_exact(reader, 4))
+
+            if version < 2 or version > 3:
+                return None
+
+            (n_tensors,) = struct.unpack("<Q", _read_exact(reader, 8))
+            if n_tensors > 1048576:
+                return None
+
+            (n_kv,) = struct.unpack("<Q", _read_exact(reader, 8))
+
+            if n_kv > 65536:
+                return None
+
+            budget = [2097152, 33554432]
+
+            for _ in range(n_kv):
+                key = read_gguf_string(reader, budget=budget)
+                (value_type,) = struct.unpack("<I", _read_exact(reader, 4))
+                meta[key] = read_gguf_value(reader, value_type, budget=budget)
+    except (OSError, EOFError, ValueError, struct.error, OverflowError, MemoryError):
+        return None
+
+    return meta
+
+
+def get_gguf_arch(meta):
+    if not isinstance(meta, dict) or not meta:
+        return None
+
+    arch = str(meta.get("general.architecture") or "").strip()
+
+    return arch or None
+
+
+def get_kv_weights_per_token(meta):
+    arch = get_gguf_arch(meta)
+
+    if not arch:
+        return None
+
+    layers = util.get_int_setting(meta.get("%s.block_count" % arch), 0) or 0
+    heads = util.get_int_setting(meta.get("%s.attention.head_count" % arch), 0) or 0
+    heads_kv = util.get_int_setting(meta.get("%s.attention.head_count_kv" % arch), 0) or 0
+    embd = util.get_int_setting(meta.get("%s.embedding_length" % arch), 0) or 0
+
+    if layers <= 0 or heads <= 0 or heads_kv <= 0 or embd <= 0:
+        return None
+
+    head_dim = embd // heads
+
+    if head_dim <= 0:
+        return None
+
+    interval = util.get_int_setting(meta.get("%s.full_attention_interval" % arch), 1) or 1
+
+    if interval < 1:
+        interval = 1
+
+    full_layers = max(1, layers // interval)
+
+    return 2 * full_layers * heads_kv * head_dim
+
+
+def get_gguf_trained_context(meta):
+    arch = get_gguf_arch(meta)
+
+    if not arch:
+        return 0
+
+    ctx = util.get_int_setting(meta.get("%s.context_length" % arch), 0) or 0
+    return max(0, ctx)
