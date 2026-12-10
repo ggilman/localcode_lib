@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -962,3 +963,64 @@ def show_log_tail(path, lines=25):
                 console._emit(None, "    | " + console._clean_server_text(line))
         except Exception:
             pass
+
+
+# ----------------------------------------------------------------------------------------------------
+# native-child-process and path helpers
+# ----------------------------------------------------------------------------------------------------
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def clean_process_line(line):
+    """A subprocess output line made safe for the console (ANSI escapes stripped)."""
+    cleaned = _ANSI_ESCAPE_RE.sub("", str(line or "").rstrip("\r\n"))
+    return console._console_safe(cleaned)
+
+
+def terminate_process_tree(process):
+    """Force-kill a child and everything it spawned (taskkill /T on Windows,
+    killpg on POSIX), then reap it; a no-op when the process already exited."""
+    if process is None or process.poll() is not None:
+        return
+    if paths.IS_WINDOWS:
+        try:
+            subprocess.run(
+                ["taskkill.exe", "/T", "/F", "/PID", str(process.pid)],
+                capture_output=True,
+                timeout=15,
+            )
+        except Exception:
+            try:
+                process.kill()
+            except Exception:
+                pass
+    else:
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        except Exception:
+            try:
+                process.kill()
+            except Exception:
+                pass
+    try:
+        process.wait(timeout=5)
+    except Exception:
+        pass
+
+
+def norm_compare_path(path):
+    """The case- and absolute-normalised comparable form of a path ('' when
+    it is not a usable string)."""
+    if not isinstance(path, str) or not path.strip():
+        return ""
+    return os.path.normcase(os.path.abspath(os.path.expanduser(path.strip())))
+
+
+def safe_cli_path(path):
+    """A filesystem path made safe as a single CLI argument: on Windows a
+    trailing backslash would escape the quoting, so one is defused with a dot."""
+    norm = os.path.normpath(str(path))
+    if paths.IS_WINDOWS and norm.endswith("\\"):
+        return norm + "."
+    return norm
