@@ -529,7 +529,7 @@ def run_setup_gui(entry, menu, overrides=None):
     port_row.grid(row=6, column=1, sticky="w")
     ttk.Entry(port_row, textvariable=port_var, width=10).pack(side="left")
     ttk.Label(port_row, foreground="#777777",
-              text="default %d" % entry.bc_data.DEFAULT_PORT).pack(side="left", padx=(8, 0))
+              text="default %d" % adapter.default_port()).pack(side="left", padx=(8, 0))
 
     add_label("Start OpenCode:", 7)
     start_opencode_var = tk.StringVar(value="1" if default_start_opencode else "0")
