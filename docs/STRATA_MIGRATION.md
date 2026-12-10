@@ -81,11 +81,12 @@ copies exist and either can run.
 
 ### 4.1 The Strata Brand
 
-`brand.py` allows either a preset (like `BRAND_BASALT`) or a project-built
-`Brand(...)`. Values, all verified against Strata's code:
+Decision (2026-12-10): a `BRAND_STRATA` preset in `brand.py`, next to
+`BRAND_BASALT` (landed) — strata's bootstrap configures it in one line.
+The values, all verified against Strata's code:
 
 ```python
-Brand(
+BRAND_STRATA = Brand(
     product="strata-coder",        # APP_DIR name: %LOCALAPPDATA%\strata-coder (unchanged)
     engine_key="strata",           # state/engine naming; env prefix STRATA_
     engine_display="Strata",       # user-facing prose
@@ -162,7 +163,8 @@ Differences to know:
   `None`.
 - `UNPACK_DIR` changes: today `strata-unpack`, library gives
   `brand.unpack_dir_name` = `strata-coder-unpack`. Old staging dirs are
-  orphaned (harmless; recreated on demand). Accept or keep a strata override.
+  orphaned (harmless; recreated on demand). Decision: accept the new name;
+  no override.
 
 ### 5.2 `sc_console.py` → `localcode_lib.console` (drop-in)
 
@@ -359,17 +361,14 @@ with `record_fingerprints(tag, paths, sha256=False)` and
 
 Strata's `check_model_integrity` (`:574-707`) additionally: hashes every
 changed file, **fails the run on a sha256 mismatch**, prunes records of gone
-files, and narrates progress (heartbeat every 5 s). Two options:
+files, and narrates progress (heartbeat every 5 s). Decision (2026-12-10): extend the library — landed as
+`integrity.check_sha256(tag, file_paths)`, a faithful port of Strata's
+`:638-707` loop (1e-6 mtime trust, 5 s heartbeat, fail-closed sha256 mismatch
+via `console.fail`, pruning of gone records, kept existing stale entries,
+Strata's exact message wording). The migration step is then a pure call-site
+swap.
 
-- **(a) Recommended:** extend library `integrity` with the fail-closed sha256
-  loop (port Strata's `:638-707` into e.g. `integrity.check_sha256(tag,
-  file_paths, ...)`), keeping Strata's message wording as parameters or
-  moving it in as-is. Do this as its own library commit *before* strata
-  switches, so the migration step is a pure call-site swap.
-- **(b)** Keep Strata's loop local and only adopt the manifest read/write.
-  Less library value, zero risk.
-
-Either way: Strata's current manifest (`{"files": {...}}`, top level, no tag
+Format note: Strata's current manifest (`{"files": {...}}`, top level, no tag
 key) is **not** read by the library's per-tag reader — the first run after
 migration re-hashes once (minutes for a large pack) and rewrites per-tag.
 `_model_shard_paths` (`:580-597`) stays in the entry (project shard naming);
@@ -386,9 +385,9 @@ it feeds the library call.
   (baseline asset pick, `.old` backup, custom failures).
   `util.install_opencode(baseline=run.spec["avx2"] is False)` does the same
   job via `install_tool_from_release` (atomic `os.replace`, staging cleanup,
-  symlink/refuse checks). **Decision:** adopting it drops the `.old` backup
-  behavior — recommended anyway (the replace is atomic; the backup predates
-  the shared installer), but it is a visible difference.
+  symlink/refuse checks). Decision (2026-12-10): adopt `util.install_opencode`;
+  the `.old` backup goes (the replace is atomic; the backup predates the
+  shared installer).
 - `sc_install`'s generic helpers (`_clean_process_line`,
   `_terminate_process_tree`, `_norm_compare_path`, `_safe_cli_path`) →
   library `util.clean_process_line` / `terminate_process_tree` /
@@ -445,9 +444,8 @@ Unchanged by the migration (verify, don't assume):
   `OpenCodeVersion`, `RipgrepVersion`, `BasaltVersion`-analogues; setup.json
   `dataDir`/`port`/`isolation`/`strataIsolation` — the library's
   `saved_engine_isolation` reads `engineIsolation` **with fallback to
-  `strataIsolation`**, so no state rewrite is needed. (If you'd rather
-  standardize on `engineIsolation`, write the new key once during setup and
-  keep the fallback — both work.)
+  `strataIsolation`**, so no state rewrite is needed. Decision (2026-12-10):
+  keep `strataIsolation`; the fallback reads it.
 - Changed: `UNPACK_DIR` name (§5.1) and the integrity manifest format (§7.3,
   one-time re-hash).
 
@@ -497,18 +495,16 @@ basalt's `test_server_plumbing.py` follows).
 
 ---
 
-## 12. Open decisions
+## 12. Decisions (taken 2026-12-10)
 
-1. **Integrity sha256 flow** (§7.3): extend library `integrity` (recommended)
-   or keep Strata's loop local.
-2. **OpenCode installer** (§7.4): adopt `util.install_opencode` and drop the
-   `.old` backup (recommended), or keep Strata's hand-rolled flow.
-3. **`UNPACK_DIR` rename** (§5.1): accept `strata-coder-unpack`, or keep
-   `strata-unpack` via a project override.
-4. **Brand placement**: `BRAND_STRATA` preset in library `brand.py` (shared,
-   like `BRAND_BASALT`) vs a project-built `Brand(...)` in `sc_engine.py`/
-   entry. Both are supported; the preset keeps basalt/strata symmetric.
-5. **`engine_org`** display value (§4.1): confirm what it's used for before
-   filling it in.
-6. **Isolation state key**: keep `strataIsolation` (library fallback handles
-   it) or write `engineIsolation` going forward (§9).
+1. **Integrity sha256 flow** (§7.3): extend library `integrity` — landed as
+   `check_sha256`; Strata's migration step is a call-site swap.
+2. **OpenCode installer** (§7.4): adopt `util.install_opencode`; the `.old`
+   backup goes.
+3. **`UNPACK_DIR`** (§5.1): accept `strata-coder-unpack`; no override.
+4. **Brand placement** (§4.1): `BRAND_STRATA` preset in library `brand.py`
+   (landed), next to `BRAND_BASALT`.
+5. **`engine_org`** (§4.1): `Niko1221` (repo owner; the field is reserved —
+   nothing reads it yet).
+6. **Isolation state key** (§9): keep `strataIsolation`; the library's
+   `saved_engine_isolation` fallback reads it.
