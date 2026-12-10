@@ -437,7 +437,7 @@ Options:
                              reconstruct.py that puts everything back at the
                              normal locations on a machine with no network.
    -Dest <path>               Bundle output folder for -MakeOffline (default:
-                             Documents\\%(product)s-offline-bundle).
+                             Documents\\%(bundle_dir)s).
    -Stop                      Stop the %(engine)s server.
   -Status                    Live tokens/sec panel: a GUI window when the
                              machine can display one, otherwise refreshing
@@ -477,6 +477,7 @@ Options:
         "alias": br.alias,
         "engine": br.engine_display,
         "isolation_flag": br.engine_isolation_flag,
+        "bundle_dir": os.path.basename(br.offline_bundle_dir),
     }
     if extra_help:
         text += "\n" + extra_help
